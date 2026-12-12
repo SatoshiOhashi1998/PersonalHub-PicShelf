@@ -95,3 +95,7 @@ input,select,textarea{min-width:0;padding:10px 11px;border:1px solid var(--borde
 .auth-screen{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--soft-bg,#f4f5f8)}
 .auth-card{width:min(100%,390px);display:flex;flex-direction:column;gap:14px;padding:30px;border:1px solid var(--border);border-radius:16px;background:var(--panel-bg,#fff);box-shadow:0 16px 50px rgb(20 30 60 / 8%)}
 .auth-card h1{margin:0;font-size:30px}.auth-card p:not(.eyebrow){margin:0;color:var(--text);font-size:13px;line-height:1.7}
+
+.selected-files{display:flex;flex-direction:column;gap:7px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--soft-bg,#f6f7fa);font-size:12px}
+.selected-files strong{margin-bottom:3px}
+.selected-files span{overflow-wrap:anywhere;color:var(--text)}
