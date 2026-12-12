@@ -126,7 +126,7 @@ function App() {
         message?: string
       }
       if (!response.ok) throw new Error(data.message ?? 'スキャンを開始できませんでした。')
-      await Promise.all([loadJobs(), loadRoots()])
+      await Promise.all([loadJobs(), loadRoots(), loadImages()])
       if (!data.started_root_ids?.length && data.already_running_root_ids?.length) {
         setError('対象の画像フォルダはすでにスキャン中です。')
       }
