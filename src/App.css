@@ -69,6 +69,8 @@ input,select,textarea{min-width:0;padding:10px 11px;border:1px solid var(--borde
 .upload-panel{display:flex;flex-direction:column;gap:18px;max-width:680px}
 .upload-panel label,.detail-dialog>label{display:flex;flex-direction:column;gap:8px;font-size:12px;font-weight:700}
 .upload-panel input[type=file]{padding:16px}
+.checkbox-label{display:flex;flex-direction:row;align-items:center;gap:10px;font-size:12px;font-weight:600}
+.checkbox-label input{width:auto;min-width:auto}
 .muted{color:var(--text);font-size:11px;line-height:1.7}
 .inline-form{display:flex;gap:8px}
 .inline-form input{flex:1}
