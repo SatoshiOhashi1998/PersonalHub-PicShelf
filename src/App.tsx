@@ -94,7 +94,7 @@ function App(){
   useEffect(()=>{if(view==='settings')void api<Record<string,unknown>>('/api/picshelf/settings').then(setSettings).catch(e=>setError(String(e)))},[view])
   useEffect(()=>{if(view==='obsidian')void api<{directory:string}>('/api/picshelf/obsidian/settings').then(d=>setObsidianDirectory(d.directory)).catch(e=>setError(String(e)))},[view])
 
-  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'処理に失敗しました。')}finally{setBusy(false);setUploading(false)}}
+  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'処理に失敗しました。')}finally{setBusy(false);setUploading(false);setObsidianScanning(false)}}
   const startScan=async(rootId?:number)=>run(async()=>{await api('/api/picshelf/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rootId?{root_id:rootId}:{})});await Promise.all([loadJobs(),loadHistory(),loadRoots()]);setNotice('スキャンを開始しました。')})
   const openImage=async(item:ImageItem)=>run(async()=>{const full=await api<ImageItem>(`/api/picshelf/images/${item.id}`);setSelected(full)})
   const toggleFavorite=async(item:ImageItem)=>run(async()=>{await api(`/api/picshelf/images/${item.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({is_favorite:!item.is_favorite})});await Promise.all([loadImages(),loadDashboard()]);if(selected?.id===item.id)setSelected({...selected,is_favorite:!item.is_favorite})})
