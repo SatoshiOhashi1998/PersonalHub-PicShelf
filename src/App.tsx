@@ -53,7 +53,7 @@ function App(){
   const loadJobs=useCallback(async()=>{const d=await api<{items:Job[]}>('/api/picshelf/scan/status');setJobs(d.items)},[])
   const loadTags=useCallback(async()=>{const d=await api<{items:Tag[]}>('/api/picshelf/tags');setTags(d.items)},[])
   const loadDashboard=useCallback(async()=>{setDashboard(await api<Dashboard>('/api/picshelf/dashboard'))},[])
-  const loadImages=useCallback(async(targetPage=page)=>{
+  const loadImages=useCallback(async(targetPage=1)=>{
     const p=new URLSearchParams({page:String(targetPage),per_page:'48',sort})
     if(query.trim())p.set('q',query.trim())
     if(rootFilter)p.set('root_id',rootFilter)
@@ -61,7 +61,7 @@ function App(){
     selectedTags.forEach(id=>p.append('tag',String(id)))
     const d=await api<PageResult>('/api/picshelf/images?'+p.toString())
     setPageData(d);setImages(d.items);setPage(targetPage)
-  },[page,query,rootFilter,favoriteFilter,selectedTags,sort])
+  },[query,rootFilter,favoriteFilter,selectedTags,sort])
   const loadMissing=useCallback(async()=>{const d=await api<{items:ImageItem[]}>('/api/picshelf/missing');setMissing(d.items)},[])
   const refresh=useCallback(async()=>{
     setError('')
@@ -71,9 +71,10 @@ function App(){
   useEffect(()=>{void refresh()},[refresh])
   useEffect(()=>{if(!jobs.some(j=>running(j.status)))return;const t=window.setInterval(()=>{void Promise.all([loadJobs(),loadRoots(),loadDashboard(),loadImages()])},2000);return()=>window.clearInterval(t)},[jobs,loadJobs,loadRoots,loadDashboard,loadImages])
   useEffect(()=>{if(selected){setEditTitle(selected.title||'');setEditDescription(selected.description||'');setDetailTagIds(selected.tags.map(t=>t.id))}},[selected])
+  useEffect(()=>{if(view==='images')void loadImages(1)},[view,rootFilter,favoriteFilter,selectedTags,sort,loadImages])
   useEffect(()=>{if(view==='settings')void api<Record<string,unknown>>('/api/picshelf/settings').then(setSettings).catch(e=>setError(String(e)))},[view])
 
-  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'処理に失敗しました。')}finally{setBusy(false)}}
+  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'処理に失敗しました。')}finally{setBusy(false);setUploading(false)}}
   const startScan=async(rootId?:number)=>run(async()=>{await api('/api/picshelf/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rootId?{root_id:rootId}:{})});await Promise.all([loadJobs(),loadRoots()]);setNotice('スキャンを開始しました。')})
   const openImage=async(item:ImageItem)=>run(async()=>{const full=await api<ImageItem>(`/api/picshelf/images/${item.id}`);setSelected(full)})
   const toggleFavorite=async(item:ImageItem)=>run(async()=>{await api(`/api/picshelf/images/${item.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({is_favorite:!item.is_favorite})});await Promise.all([loadImages(),loadDashboard()]);if(selected?.id===item.id)setSelected({...selected,is_favorite:!item.is_favorite})})
@@ -113,7 +114,7 @@ function App(){
           <section className="content-panel"><div className="section-heading"><h2>お気に入り</h2><button className="text-button" onClick={()=>{setFavoriteFilter(true);setView('images');void loadImages(1)}}>一覧を見る</button></div><ImageCards items={dashboard?.favorites||[]}/></section>
         </>}
         {view==='images'&&<><div className="page-heading"><div><p className="eyebrow">LIBRARY</p><h1>画像一覧</h1><p>{pageData?.pagination.total.toLocaleString('ja-JP')??0} 件の画像</p></div><div className="view-toggle"><button className={layout==='grid'?'active':''} onClick={()=>setLayout('grid')}>グリッド</button><button className={layout==='list'?'active':''} onClick={()=>setLayout('list')}>リスト</button></div></div>
-          <form className="filter-panel" onSubmit={submitSearch}><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ファイル名・タイトル・説明を検索"/><select value={rootFilter} onChange={e=>{setRootFilter(e.target.value);setTimeout(()=>void loadImages(1),0)}}><option value="">すべてのフォルダ</option>{roots.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select><select value={sort} onChange={e=>{setSort(e.target.value);setTimeout(()=>void loadImages(1),0)}}><option value="date_desc">更新日が新しい順</option><option value="date_asc">更新日が古い順</option><option value="name_asc">名前順</option><option value="name_desc">名前（逆順）</option><option value="size_desc">サイズが大きい順</option><option value="size_asc">サイズが小さい順</option></select><button className="primary-button" type="submit">検索</button><button type="button" className={favoriteFilter?'filter-button active':'filter-button'} onClick={()=>{setFavoriteFilter(v=>!v);setTimeout(()=>void loadImages(1),0)}}>★ お気に入り</button></form>
+          <form className="filter-panel" onSubmit={submitSearch}><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ファイル名・タイトル・説明を検索"/><select value={rootFilter} onChange={e=>{setRootFilter(e.target.value);void 0}}><option value="">すべてのフォルダ</option>{roots.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select><select value={sort} onChange={e=>{setSort(e.target.value);setTimeout(()=>void loadImages(1),0)}}><option value="date_desc">更新日が新しい順</option><option value="date_asc">更新日が古い順</option><option value="name_asc">名前順</option><option value="name_desc">名前（逆順）</option><option value="size_desc">サイズが大きい順</option><option value="size_asc">サイズが小さい順</option></select><button className="primary-button" type="submit">検索</button><button type="button" className={favoriteFilter?'filter-button active':'filter-button'} onClick={()=>{setFavoriteFilter(v=>!v);setTimeout(()=>void loadImages(1),0)}}>★ お気に入り</button></form>
           {tags.length>0&&<div className="filter-tags">{tags.map(t=><button key={t.id} className={selectedTags.includes(t.id)?'tag-filter active':'tag-filter'} onClick={()=>{setSelectedTags(old=>old.includes(t.id)?old.filter(x=>x!==t.id):[...old,t.id]);setTimeout(()=>void loadImages(1),0)}}>{t.name}</button>)}</div>}
           <ImageCards items={imageList}/>{!images.length&&<div className="empty-state">条件に一致する画像がありません。</div>}
           {pageData&&pageData.pagination.total_pages>1&&<div className="pagination"><button disabled={page<=1} onClick={()=>void loadImages(page-1)}>前へ</button><span>{page} / {pageData.pagination.total_pages}</span><button disabled={page>=pageData.pagination.total_pages} onClick={()=>void loadImages(page+1)}>次へ</button></div>}
