@@ -101,3 +101,12 @@ input,select,textarea{min-width:0;padding:10px 11px;border:1px solid var(--borde
 .selected-files span{overflow-wrap:anywhere;color:var(--text)}
 
 .upload-warning{margin:0;color:#b42318;font-size:12px;font-weight:650}
+
+.obsidian-post{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--border);font-size:12px}
+.obsidian-post>input{min-width:auto}
+.obsidian-post-info{display:flex;flex:1;min-width:0;flex-direction:column;gap:4px}
+.obsidian-post-info strong{overflow-wrap:anywhere}
+.obsidian-post-info small{color:var(--text);overflow-wrap:anywhere}
+.obsidian-post>a{color:#5268ad;text-decoration:none;font-size:11px}
+.obsidian-post>a:hover{text-decoration:underline}
+.obsidian-post input[type=checkbox]{accent-color:#4359a6}
