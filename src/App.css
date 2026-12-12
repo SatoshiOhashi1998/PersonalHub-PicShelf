@@ -194,3 +194,36 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .root-row { align-items: flex-start; }
   .image-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
+
+
+.library-controls { display: flex; align-items: center; gap: 10px; margin: 18px 0 20px; }
+.library-controls .search-form { flex: 1; margin: 0; }
+.filter-button, .favorite-button {
+  border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px;
+  color: var(--text-h); background: #fff; font: inherit; font-size: 12px; cursor: pointer;
+}
+.filter-button.active, .favorite-button.active { color: #8a5b00; border-color: #e8c66a; background: #fff8df; }
+.image-preview-button { display: block; width: 100%; padding: 0; border: 0; cursor: zoom-in; background: transparent; }
+.image-preview-button img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #eef0f5; }
+.favorite-button { align-self: flex-start; padding: 5px 8px; font-size: 11px; }
+.detail-backdrop {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+  padding: 20px; background: rgb(12 18 32 / 65%);
+}
+.detail-dialog {
+  width: min(100%, 760px); max-height: min(92vh, 900px); overflow: auto;
+  padding: 22px; border-radius: 14px; background: #fff; color: #202536;
+}
+.detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.detail-header h2 { margin: 0; font-size: 19px; }
+.detail-image { display: block; max-width: 100%; max-height: 58vh; margin: 18px auto; object-fit: contain; }
+.detail-dialog h3 { overflow-wrap: anywhere; font-size: 16px; }
+.detail-list { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 9px 14px; font-size: 12px; }
+.detail-list dt { color: #687083; }
+.detail-list dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .library-controls { align-items: stretch; flex-direction: column; }
+  .library-controls .search-form { width: 100%; }
+  .filter-button { min-height: 40px; }
+  .detail-dialog { padding: 16px; }
+}
