@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import './App.css'
 
@@ -31,6 +31,8 @@ function App(){
   const [missing,setMissing]=useState<ImageItem[]>([])
   const [selected,setSelected]=useState<ImageItem|null>(null)
   const [query,setQuery]=useState('')
+  const queryRef=useRef(query)
+  queryRef.current=query
   const [rootFilter,setRootFilter]=useState('')
   const [favoriteFilter,setFavoriteFilter]=useState(false)
   const [selectedTags,setSelectedTags]=useState<number[]>([])
@@ -58,13 +60,13 @@ function App(){
   const loadDashboard=useCallback(async()=>{setDashboard(await api<Dashboard>('/api/picshelf/dashboard'))},[])
   const loadImages=useCallback(async(targetPage=1)=>{
     const p=new URLSearchParams({page:String(targetPage),per_page:'48',sort})
-    if(query.trim())p.set('q',query.trim())
+    if(queryRef.current.trim())p.set('q',queryRef.current.trim())
     if(rootFilter)p.set('root_id',rootFilter)
     if(favoriteFilter)p.set('favorite','true')
     selectedTags.forEach(id=>p.append('tag',String(id)))
     const d=await api<PageResult>('/api/picshelf/images?'+p.toString())
     setPageData(d);setImages(d.items);setPage(targetPage)
-  },[query,rootFilter,favoriteFilter,selectedTags,sort])
+  },[rootFilter,favoriteFilter,selectedTags,sort])
   const loadMissing=useCallback(async()=>{const d=await api<{items:ImageItem[]}>('/api/picshelf/missing');setMissing(d.items)},[])
   const refresh=useCallback(async()=>{
     setError('')
