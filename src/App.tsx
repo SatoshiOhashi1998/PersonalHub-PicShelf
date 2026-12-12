@@ -162,7 +162,12 @@ function App() {
       if (!response.ok) throw new Error(data.message ?? 'お気に入りを更新できませんでした。')
       setImages((current) => current ? {
         ...current,
-        items: current.items.map((image) => image.id === item.id ? { ...image, is_favorite: nextValue } : image),
+        items: favoriteOnly && !nextValue
+          ? current.items.filter((image) => image.id !== item.id)
+          : current.items.map((image) => image.id === item.id ? { ...image, is_favorite: nextValue } : image),
+        pagination: favoriteOnly && !nextValue
+          ? { ...current.pagination, total: Math.max(0, current.pagination.total - 1) }
+          : current.pagination,
       } : current)
       setSelectedImage((current) => current?.id === item.id ? { ...current, is_favorite: nextValue } : current)
     } catch (err) {
