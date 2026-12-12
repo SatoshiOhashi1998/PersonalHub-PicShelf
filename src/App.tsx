@@ -73,13 +73,13 @@ function App() {
     setRoots(data.items)
   }, [])
 
-  const loadImages = useCallback(async (search = query) => {
+  const loadImages = useCallback(async (search = '') => {
     const params = new URLSearchParams({ page: '1', per_page: '60' })
     if (search.trim()) params.set('q', search.trim())
     const response = await fetch(`/api/picshelf/images?${params.toString()}`)
     if (!response.ok) throw new Error('画像一覧を取得できませんでした。')
     setImages((await response.json()) as ImageResponse)
-  }, [query])
+  }, [])
 
   const loadJobs = useCallback(async () => {
     const response = await fetch('/api/picshelf/scan/status')
