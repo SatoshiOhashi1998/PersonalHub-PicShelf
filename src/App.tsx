@@ -48,6 +48,9 @@ function App(){
   const [editDescription,setEditDescription]=useState('')
   const [detailTagIds,setDetailTagIds]=useState<number[]>([])
   const [settings,setSettings]=useState<Record<string,unknown>|null>(null)
+  const [authenticated,setAuthenticated]=useState<boolean|null>(null)
+  const [authRequired,setAuthRequired]=useState(false)
+  const [loginPassword,setLoginPassword]=useState('')
 
   const loadRoots=useCallback(async()=>{const d=await api<{items:Root[]}>('/api/picshelf/roots');setRoots(d.items)},[])
   const loadJobs=useCallback(async()=>{const d=await api<{items:Job[]}>('/api/picshelf/scan/status');setJobs(d.items)},[])
@@ -68,7 +71,7 @@ function App(){
     try{await Promise.all([loadRoots(),loadJobs(),loadTags(),loadDashboard(),loadImages(1),loadMissing()])}
     catch(e){setError(e instanceof Error?e.message:'読み込みに失敗しました。')}
   },[loadRoots,loadJobs,loadTags,loadDashboard,loadImages,loadMissing])
-  useEffect(()=>{void refresh()},[refresh])
+  useEffect(()=>{void api<{auth_required:boolean;authenticated:boolean}>('/api/picshelf/auth/status').then(s=>{setAuthRequired(s.auth_required);setAuthenticated(s.authenticated);if(s.authenticated)void refresh()}).catch(e=>{setAuthenticated(false);setError(e instanceof Error?e.message:'認証状態を確認できません。')})},[refresh])
   useEffect(()=>{if(!jobs.some(j=>running(j.status)))return;const t=window.setInterval(()=>{void Promise.all([loadJobs(),loadRoots(),loadDashboard(),loadImages()])},2000);return()=>window.clearInterval(t)},[jobs,loadJobs,loadRoots,loadDashboard,loadImages])
   useEffect(()=>{if(selected){setEditTitle(selected.title||'');setEditDescription(selected.description||'');setDetailTagIds(selected.tags.map(t=>t.id))}},[selected])
   useEffect(()=>{if(view==='images')void loadImages(1)},[view,rootFilter,favoriteFilter,selectedTags,sort,loadImages])
@@ -87,6 +90,11 @@ function App(){
   const upload=async(e:FormEvent)=>{e.preventDefault();if(!uploadFile||!uploadRoot)return;await run(async()=>{setUploading(true);const form=new FormData();form.set('root_id',uploadRoot);form.set('file',uploadFile);await api('/api/picshelf/upload',{method:'POST',body:form});setUploadFile(null);const input=document.getElementById('upload-file') as HTMLInputElement|null;if(input)input.value='';await Promise.all([loadImages(1),loadDashboard(),loadRoots()]);setNotice('アップロードしました。');setUploading(false)})}
   const imageList=useMemo(()=>images,[images])
   const activeJobs=jobs.filter(j=>running(j.status))
+  const login=async(e:FormEvent)=>{e.preventDefault();await run(async()=>{await api('/api/picshelf/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:loginPassword})});setLoginPassword('');setAuthenticated(true);await refresh()})}
+  const logout=async()=>{await run(async()=>{await api('/api/picshelf/auth/logout',{method:'POST'});setAuthenticated(false)})}
+
+  if(authenticated===null)return <main className="auth-screen"><div className="auth-card"><h1>PicShelf</h1><p>接続を確認しています…</p></div></main>
+  if(authRequired&&!authenticated)return <main className="auth-screen"><form className="auth-card" onSubmit={login}><p className="eyebrow">PERSONAL IMAGE LIBRARY</p><h1>PicShelf</h1><p>ライブラリにアクセスするにはパスワードを入力してください。</p>{error&&<p className="error-message">{error}</p>}<input type="password" autoComplete="current-password" value={loginPassword} onChange={e=>setLoginPassword(e.target.value)} placeholder="パスワード" required/><button className="primary-button" disabled={busy||!loginPassword}>ログイン</button></form></main>
 
   const ImageCards=({items}:{items:ImageItem[]})=><div className={layout==='grid'?'image-grid':'image-list'}>{items.map(item=><article className="image-card" key={item.id}>
     <button className="image-preview-button" onClick={()=>void openImage(item)} aria-label={item.filename+'の詳細'}>
@@ -98,7 +106,7 @@ function App(){
     </div></article>)}</div>
 
   return <main className="app-shell">
-    <header className="app-header"><a className="brand" href="/react/PicShelf/">PicShelf</a><span className="brand-caption">PERSONAL IMAGE LIBRARY</span><span className="header-spacer"/><button className="subtle-button" onClick={()=>void refresh()}>再読み込み</button></header>
+    <header className="app-header"><a className="brand" href="/react/PicShelf/">PicShelf</a><span className="brand-caption">PERSONAL IMAGE LIBRARY</span><span className="header-spacer"/><button className="subtle-button" onClick={()=>void refresh()}>再読み込み</button>{authRequired&&<button className="subtle-button" onClick={()=>void logout()}>ログアウト</button>}</header>
     <div className="app-layout">
       <aside className="sidebar"><nav>{views.map(v=><button key={v.id} className={view===v.id?'nav-item active':'nav-item'} onClick={()=>setView(v.id)}><span>{v.icon}</span>{v.label}{v.id==='missing'&&dashboard?.stats.missing? <small>{dashboard.stats.missing}</small>:null}</button>)}</nav>
         <div className="sidebar-footer"><span className="connection-dot"/>PersonalHub 接続</div>
