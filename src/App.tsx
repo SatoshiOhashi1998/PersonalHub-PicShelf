@@ -1,360 +1,131 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import './App.css'
 
-type HealthResponse = {
-  status: 'ok' | 'error'
-  service?: string
-  database?: { configured: boolean; available: boolean }
-  image_roots?: { configured: number; available: number; unavailable: number }
-  message?: string
-}
-type ImageRoot = {
-  id: number
-  name: string
-  enabled: boolean
-  available: boolean
-  image_count: number
-  existing_count: number
-  missing_count: number
-}
-type ScanJob = {
-  root_id: number
-  root_name: string
-  status: string
-  files_found: number
-  added_count: number
-  updated_count: number
-  missing_count: number
-  error_count: number
-  started_at: string
-  finished_at: string | null
-  message: string
-}
-type ImageItem = {
-  id: number
-  root_name: string
-  relative_path: string
-  filename: string
-  title: string | null
-  file_exists: boolean
-  is_favorite: boolean
-  mime_type: string | null
-  file_size: number | null
-  file_url: string | null
-  thumbnail_url: string | null
-}
-type ImageResponse = {
-  items: ImageItem[]
-  pagination: { page: number; per_page: number; total: number; total_pages: number }
+type Root = { id:number; name:string; path:string; enabled:boolean; available:boolean; image_count:number; existing_count:number; missing_count:number }
+type Tag = { id:number; name:string; image_count?:number }
+type ImageItem = { id:number; root_id:number; root_name:string; relative_path:string; filename:string; title:string|null; description:string|null; file_exists:boolean; is_favorite:boolean; mime_type:string|null; file_size:number|null; width:number|null; height:number|null; file_modified_at:number|null; file_url:string|null; thumbnail_url:string|null; tags:Tag[] }
+type PageResult = { items:ImageItem[]; pagination:{page:number;per_page:number;total:number;total_pages:number} }
+type Job = {root_id:number;root_name:string;status:string;files_found:number;added_count:number;updated_count:number;missing_count:number;error_count:number;message:string;started_at:string;finished_at:string|null}
+type Dashboard = {stats:{total:number;existing:number;missing:number;favorites:number};roots:Array<{id:number;name:string;total:number;existing:number}>;recent:ImageItem[];favorites:ImageItem[]}
+type View = 'dashboard'|'images'|'upload'|'tags'|'missing'|'settings'
+const views:Array<{id:View;label:string;icon:string}>=[{id:'dashboard',label:'ダッシュボード',icon:'⌂'},{id:'images',label:'画像一覧',icon:'▦'},{id:'upload',label:'アップロード',icon:'↑'},{id:'tags',label:'タグ管理',icon:'#'},{id:'missing',label:'不足ファイル',icon:'!'},{id:'settings',label:'設定',icon:'⚙'}]
+const running=(s:string)=>s==='queued'||s==='running'
+const formatSize=(n:number|null)=>n==null?'—':n>=1024*1024? (n/1024/1024).toFixed(2)+' MB':(n/1024).toFixed(1)+' KB'
+
+async function api<T>(url:string, init?:RequestInit):Promise<T>{
+  const response=await fetch(url,init)
+  const data=await response.json().catch(()=>({message:'サーバーからの応答を読み取れません。'}))
+  if(!response.ok)throw new Error((data as {message?:string}).message||'処理に失敗しました。')
+  return data as T
 }
 
-const isRunning = (status: string) => status === 'queued' || status === 'running'
+function App(){
+  const [view,setView]=useState<View>('dashboard')
+  const [roots,setRoots]=useState<Root[]>([])
+  const [jobs,setJobs]=useState<Job[]>([])
+  const [dashboard,setDashboard]=useState<Dashboard|null>(null)
+  const [pageData,setPageData]=useState<PageResult|null>(null)
+  const [images,setImages]=useState<ImageItem[]>([])
+  const [tags,setTags]=useState<Tag[]>([])
+  const [missing,setMissing]=useState<ImageItem[]>([])
+  const [selected,setSelected]=useState<ImageItem|null>(null)
+  const [query,setQuery]=useState('')
+  const [rootFilter,setRootFilter]=useState('')
+  const [favoriteFilter,setFavoriteFilter]=useState(false)
+  const [selectedTags,setSelectedTags]=useState<number[]>([])
+  const [sort,setSort]=useState('date_desc')
+  const [page,setPage]=useState(1)
+  const [layout,setLayout]=useState<'grid'|'list'>('grid')
+  const [busy,setBusy]=useState(false)
+  const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
+  const [tagName,setTagName]=useState('')
+  const [uploadRoot,setUploadRoot]=useState('')
+  const [uploadFile,setUploadFile]=useState<File|null>(null)
+  const [uploading,setUploading]=useState(false)
+  const [editTitle,setEditTitle]=useState('')
+  const [editDescription,setEditDescription]=useState('')
+  const [detailTagIds,setDetailTagIds]=useState<number[]>([])
+  const [settings,setSettings]=useState<Record<string,unknown>|null>(null)
 
-function App() {
-  const [health, setHealth] = useState<HealthResponse | null>(null)
-  const [roots, setRoots] = useState<ImageRoot[]>([])
-  const [jobs, setJobs] = useState<ScanJob[]>([])
-  const [images, setImages] = useState<ImageResponse | null>(null)
-  const [query, setQuery] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [scanning, setScanning] = useState(false)
-  const [error, setError] = useState('')
-  const [selectedImage, setSelectedImage] = useState<ImageItem | null>(null)
-  const [favoriteOnly, setFavoriteOnly] = useState(false)
-
-  const loadHealth = useCallback(async () => {
-    const response = await fetch('/api/picshelf/health')
-    const data = (await response.json()) as HealthResponse
-    setHealth(response.ok ? data : { ...data, status: 'error' })
-  }, [])
-
-  const loadRoots = useCallback(async () => {
-    const response = await fetch('/api/picshelf/roots')
-    if (!response.ok) throw new Error('画像フォルダの情報を取得できませんでした。')
-    const data = (await response.json()) as { items: ImageRoot[] }
-    setRoots(data.items)
-  }, [])
-
-  const loadImages = useCallback(async (search = '', onlyFavorites = favoriteOnly) => {
-    const params = new URLSearchParams({ page: '1', per_page: '30' })
-    if (search.trim()) params.set('q', search.trim())
-    if (onlyFavorites) params.set('favorite', 'true')
-    const response = await fetch(`/api/picshelf/images?${params.toString()}`)
-    if (!response.ok) throw new Error('画像一覧を取得できませんでした。')
-    setImages((await response.json()) as ImageResponse)
-  }, [favoriteOnly])
-
-  const loadJobs = useCallback(async () => {
-    const response = await fetch('/api/picshelf/scan/status')
-    if (!response.ok) throw new Error('スキャン状態を取得できませんでした。')
-    const data = (await response.json()) as { items: ScanJob[] }
-    setJobs(data.items)
-  }, [])
-
-  const refreshAll = useCallback(async () => {
+  const loadRoots=useCallback(async()=>{const d=await api<{items:Root[]}>('/api/picshelf/roots');setRoots(d.items)},[])
+  const loadJobs=useCallback(async()=>{const d=await api<{items:Job[]}>('/api/picshelf/scan/status');setJobs(d.items)},[])
+  const loadTags=useCallback(async()=>{const d=await api<{items:Tag[]}>('/api/picshelf/tags');setTags(d.items)},[])
+  const loadDashboard=useCallback(async()=>{setDashboard(await api<Dashboard>('/api/picshelf/dashboard'))},[])
+  const loadImages=useCallback(async(targetPage=page)=>{
+    const p=new URLSearchParams({page:String(targetPage),per_page:'48',sort})
+    if(query.trim())p.set('q',query.trim())
+    if(rootFilter)p.set('root_id',rootFilter)
+    if(favoriteFilter)p.set('favorite','true')
+    selectedTags.forEach(id=>p.append('tag',String(id)))
+    const d=await api<PageResult>('/api/picshelf/images?'+p.toString())
+    setPageData(d);setImages(d.items);setPage(targetPage)
+  },[page,query,rootFilter,favoriteFilter,selectedTags,sort])
+  const loadMissing=useCallback(async()=>{const d=await api<{items:ImageItem[]}>('/api/picshelf/missing');setMissing(d.items)},[])
+  const refresh=useCallback(async()=>{
     setError('')
-    try {
-      await Promise.all([loadHealth(), loadRoots(), loadImages(), loadJobs()])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'データの取得に失敗しました。')
-    } finally {
-      setLoading(false)
-    }
-  }, [loadHealth, loadRoots, loadImages, loadJobs])
+    try{await Promise.all([loadRoots(),loadJobs(),loadTags(),loadDashboard(),loadImages(1),loadMissing()])}
+    catch(e){setError(e instanceof Error?e.message:'読み込みに失敗しました。')}
+  },[loadRoots,loadJobs,loadTags,loadDashboard,loadImages,loadMissing])
+  useEffect(()=>{void refresh()},[refresh])
+  useEffect(()=>{if(!jobs.some(j=>running(j.status)))return;const t=window.setInterval(()=>{void Promise.all([loadJobs(),loadRoots(),loadDashboard(),loadImages()])},2000);return()=>window.clearInterval(t)},[jobs,loadJobs,loadRoots,loadDashboard,loadImages])
+  useEffect(()=>{if(selected){setEditTitle(selected.title||'');setEditDescription(selected.description||'');setDetailTagIds(selected.tags.map(t=>t.id))}},[selected])
+  useEffect(()=>{if(view==='settings')void api<Record<string,unknown>>('/api/picshelf/settings').then(setSettings).catch(e=>setError(String(e)))},[view])
 
-  useEffect(() => {
-    void refreshAll()
-  }, [refreshAll])
+  const run=async(fn:()=>Promise<void>)=>{setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError(e instanceof Error?e.message:'処理に失敗しました。')}finally{setBusy(false)}}
+  const startScan=async(rootId?:number)=>run(async()=>{await api('/api/picshelf/scan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rootId?{root_id:rootId}:{})});await Promise.all([loadJobs(),loadRoots()]);setNotice('スキャンを開始しました。')})
+  const openImage=async(item:ImageItem)=>run(async()=>{const full=await api<ImageItem>(`/api/picshelf/images/${item.id}`);setSelected(full)})
+  const toggleFavorite=async(item:ImageItem)=>run(async()=>{await api(`/api/picshelf/images/${item.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({is_favorite:!item.is_favorite})});await Promise.all([loadImages(),loadDashboard()]);if(selected?.id===item.id)setSelected({...selected,is_favorite:!item.is_favorite})})
+  const saveDetail=async()=>{if(!selected)return;await run(async()=>{await api(`/api/picshelf/images/${selected.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:editTitle,description:editDescription})});await api(`/api/picshelf/images/${selected.id}/tags`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({tag_ids:detailTagIds})});const fresh=await api<ImageItem>(`/api/picshelf/images/${selected.id}`);setSelected(fresh);await Promise.all([loadImages(),loadTags()]);setNotice('画像情報を保存しました。')})}
+  const deleteRecord=async()=>{if(!selected||!window.confirm('ライブラリから登録情報を削除します。元画像ファイルは削除されません。よろしいですか？'))return;await run(async()=>{await api(`/api/picshelf/images/${selected.id}`,{method:'DELETE'});setSelected(null);await Promise.all([loadImages(),loadDashboard(),loadTags()]);setNotice('登録情報を削除しました。元画像は保持されています。')})}
+  const submitSearch=(e:FormEvent)=>{e.preventDefault();void run(()=>loadImages(1))}
+  const createTag=async(e:FormEvent)=>{e.preventDefault();await run(async()=>{await api('/api/picshelf/tags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:tagName})});setTagName('');await loadTags()})}
+  const renameTag=async(tag:Tag)=>{const name=window.prompt('新しいタグ名',tag.name);if(!name?.trim())return;await run(async()=>{await api(`/api/picshelf/tags/${tag.id}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});await loadTags()})}
+  const deleteTag=async(tag:Tag)=>{if(!window.confirm(`タグ「${tag.name}」を削除しますか？`))return;await run(async()=>{await api(`/api/picshelf/tags/${tag.id}`,{method:'DELETE'});setSelectedTags(v=>v.filter(x=>x!==tag.id));await Promise.all([loadTags(),loadImages(1)])})}
+  const upload=async(e:FormEvent)=>{e.preventDefault();if(!uploadFile||!uploadRoot)return;await run(async()=>{setUploading(true);const form=new FormData();form.set('root_id',uploadRoot);form.set('file',uploadFile);await api('/api/picshelf/upload',{method:'POST',body:form});setUploadFile(null);const input=document.getElementById('upload-file') as HTMLInputElement|null;if(input)input.value='';await Promise.all([loadImages(1),loadDashboard(),loadRoots()]);setNotice('アップロードしました。');setUploading(false)})}
+  const imageList=useMemo(()=>images,[images])
+  const activeJobs=jobs.filter(j=>running(j.status))
 
-  useEffect(() => {
-    if (!jobs.some((job) => isRunning(job.status))) return
-    const timer = window.setInterval(() => {
-      void Promise.all([loadJobs(), loadRoots(), loadImages()])
-    }, 2000)
-    return () => window.clearInterval(timer)
-  }, [jobs, loadJobs, loadRoots, loadImages])
+  const ImageCards=({items}:{items:ImageItem[]})=><div className={layout==='grid'?'image-grid':'image-list'}>{items.map(item=><article className="image-card" key={item.id}>
+    <button className="image-preview-button" onClick={()=>void openImage(item)} aria-label={item.filename+'の詳細'}>
+      {item.thumbnail_url?<img src={item.thumbnail_url} alt={item.title||item.filename} loading="lazy"/>:<div className="image-placeholder">画像なし</div>}
+    </button>
+    <div className="image-card-caption"><strong title={item.title||item.filename}>{item.title||item.filename}</strong><span>{item.root_name} · {item.filename}</span>
+      <div className="card-actions"><button className={item.is_favorite?'favorite-button active':'favorite-button'} onClick={()=>void toggleFavorite(item)}>{item.is_favorite?'★':'☆'}</button><button className="text-button" onClick={()=>void openImage(item)}>詳細</button></div>
+      {item.tags?.length>0&&<div className="tag-chips">{item.tags.map(t=><span key={t.id}>{t.name}</span>)}</div>}
+    </div></article>)}</div>
 
-  const startScan = async (rootId?: number) => {
-    setScanning(true)
-    setError('')
-    try {
-      const response = await fetch('/api/picshelf/scan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rootId ? { root_id: rootId } : {}),
-      })
-      const data = (await response.json()) as {
-        started_root_ids?: number[]
-        already_running_root_ids?: number[]
-        message?: string
-      }
-      if (!response.ok) throw new Error(data.message ?? 'スキャンを開始できませんでした。')
-      await Promise.all([loadJobs(), loadRoots(), loadImages()])
-      if (!data.started_root_ids?.length && data.already_running_root_ids?.length) {
-        setError('対象の画像フォルダはすでにスキャン中です。')
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'スキャンを開始できませんでした。')
-    } finally {
-      setScanning(false)
-    }
-  }
-
-  const searchImages = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    try {
-      await loadImages(query)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '検索に失敗しました。')
-    }
-  }
-
-  const toggleFavorite = async (item: ImageItem) => {
-    const nextValue = !item.is_favorite
-    try {
-      const response = await fetch(`/api/picshelf/images/${item.id}/favorite`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_favorite: nextValue }),
-      })
-      const data = (await response.json()) as { message?: string }
-      if (!response.ok) throw new Error(data.message ?? 'お気に入りを更新できませんでした。')
-      setImages((current) => current ? {
-        ...current,
-        items: favoriteOnly && !nextValue
-          ? current.items.filter((image) => image.id !== item.id)
-          : current.items.map((image) => image.id === item.id ? { ...image, is_favorite: nextValue } : image),
-        pagination: favoriteOnly && !nextValue
-          ? { ...current.pagination, total: Math.max(0, current.pagination.total - 1) }
-          : current.pagination,
-      } : current)
-      setSelectedImage((current) => current?.id === item.id ? { ...current, is_favorite: nextValue } : current)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'お気に入りを更新できませんでした。')
-    }
-  }
-
-  const activeJobs = jobs.filter((job) => isRunning(job.status))
-  const totalImages = roots.reduce((sum, root) => sum + root.existing_count, 0)
-
-  return (
-    <main className="app-shell">
-      <header className="app-header">
-        <a className="brand" href="/react/PicShelf/">PicShelf</a>
-        <span className="brand-caption">Image Library</span>
-        <span className="header-spacer" />
-        <button className="subtle-button" type="button" onClick={() => void refreshAll()} disabled={loading}>
-          再読み込み
-        </button>
-      </header>
-
-      <section className="welcome">
-        <p className="eyebrow">PERSONAL IMAGE LIBRARY</p>
-        <h1>画像を、ひとつの場所で。</h1>
-        <p className="description">
-          PCやスマートフォンから、複数の画像フォルダをまとめて検索・整理できます。
-        </p>
+  return <main className="app-shell">
+    <header className="app-header"><a className="brand" href="/react/PicShelf/">PicShelf</a><span className="brand-caption">PERSONAL IMAGE LIBRARY</span><span className="header-spacer"/><button className="subtle-button" onClick={()=>void refresh()}>再読み込み</button></header>
+    <div className="app-layout">
+      <aside className="sidebar"><nav>{views.map(v=><button key={v.id} className={view===v.id?'nav-item active':'nav-item'} onClick={()=>setView(v.id)}><span>{v.icon}</span>{v.label}{v.id==='missing'&&dashboard?.stats.missing? <small>{dashboard.stats.missing}</small>:null}</button>)}</nav>
+        <div className="sidebar-footer"><span className="connection-dot"/>PersonalHub 接続</div>
+      </aside>
+      <section className="main-content">
+        {error&&<div className="alert error-message" role="alert">{error}<button onClick={()=>setError('')}>×</button></div>}
+        {notice&&<div className="alert success-message">{notice}<button onClick={()=>setNotice('')}>×</button></div>}
+        {view==='dashboard'&&<><div className="page-heading"><div><p className="eyebrow">OVERVIEW</p><h1>ダッシュボード</h1><p>画像ライブラリの状況を確認できます。</p></div><button className="primary-button" onClick={()=>void startScan()} disabled={activeJobs.length>0}>すべてスキャン</button></div>
+          <div className="stats-grid">{[['登録画像',dashboard?.stats.total??0],['利用可能',dashboard?.stats.existing??0],['お気に入り',dashboard?.stats.favorites??0],['不足ファイル',dashboard?.stats.missing??0]].map(([label,value])=><div className="stat-card" key={String(label)}><span>{label}</span><strong>{Number(value).toLocaleString('ja-JP')}</strong></div>)}</div>
+          <section className="content-panel"><div className="section-heading"><h2>画像フォルダ</h2><button className="text-button" onClick={()=>setView('settings')}>設定を見る</button></div>{roots.map(r=><div className="root-row" key={r.id}><div><strong>{r.name}</strong><small>{r.path}</small><small>{r.existing_count.toLocaleString()} 枚</small></div><button className="small-button" disabled={!r.available||activeJobs.some(j=>j.root_id===r.id)} onClick={()=>void startScan(r.id)}>スキャン</button></div>)}</section>
+          {activeJobs.length>0&&<section className="content-panel"><h2>スキャン進捗</h2>{activeJobs.map(j=><div className="job-row" key={j.root_id}><strong>{j.root_name}</strong><span>{j.files_found.toLocaleString()} 件検出 · {j.message}</span><div className="progress-track"><i/></div></div>)}</section>}
+          <section className="content-panel"><div className="section-heading"><h2>最近追加した画像</h2><button className="text-button" onClick={()=>setView('images')}>すべて見る</button></div><ImageCards items={dashboard?.recent||[]}/></section>
+          <section className="content-panel"><div className="section-heading"><h2>お気に入り</h2><button className="text-button" onClick={()=>{setFavoriteFilter(true);setView('images');void loadImages(1)}}>一覧を見る</button></div><ImageCards items={dashboard?.favorites||[]}/></section>
+        </>}
+        {view==='images'&&<><div className="page-heading"><div><p className="eyebrow">LIBRARY</p><h1>画像一覧</h1><p>{pageData?.pagination.total.toLocaleString('ja-JP')??0} 件の画像</p></div><div className="view-toggle"><button className={layout==='grid'?'active':''} onClick={()=>setLayout('grid')}>グリッド</button><button className={layout==='list'?'active':''} onClick={()=>setLayout('list')}>リスト</button></div></div>
+          <form className="filter-panel" onSubmit={submitSearch}><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ファイル名・タイトル・説明を検索"/><select value={rootFilter} onChange={e=>{setRootFilter(e.target.value);setTimeout(()=>void loadImages(1),0)}}><option value="">すべてのフォルダ</option>{roots.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select><select value={sort} onChange={e=>{setSort(e.target.value);setTimeout(()=>void loadImages(1),0)}}><option value="date_desc">更新日が新しい順</option><option value="date_asc">更新日が古い順</option><option value="name_asc">名前順</option><option value="name_desc">名前（逆順）</option><option value="size_desc">サイズが大きい順</option><option value="size_asc">サイズが小さい順</option></select><button className="primary-button" type="submit">検索</button><button type="button" className={favoriteFilter?'filter-button active':'filter-button'} onClick={()=>{setFavoriteFilter(v=>!v);setTimeout(()=>void loadImages(1),0)}}>★ お気に入り</button></form>
+          {tags.length>0&&<div className="filter-tags">{tags.map(t=><button key={t.id} className={selectedTags.includes(t.id)?'tag-filter active':'tag-filter'} onClick={()=>{setSelectedTags(old=>old.includes(t.id)?old.filter(x=>x!==t.id):[...old,t.id]);setTimeout(()=>void loadImages(1),0)}}>{t.name}</button>)}</div>}
+          <ImageCards items={imageList}/>{!images.length&&<div className="empty-state">条件に一致する画像がありません。</div>}
+          {pageData&&pageData.pagination.total_pages>1&&<div className="pagination"><button disabled={page<=1} onClick={()=>void loadImages(page-1)}>前へ</button><span>{page} / {pageData.pagination.total_pages}</span><button disabled={page>=pageData.pagination.total_pages} onClick={()=>void loadImages(page+1)}>次へ</button></div>}
+        </>}
+        {view==='upload'&&<><div className="page-heading"><div><p className="eyebrow">IMPORT</p><h1>アップロード</h1><p>登録済みの画像フォルダに画像を追加します。</p></div></div><form className="content-panel upload-panel" onSubmit={upload}><label>保存先フォルダ<select required value={uploadRoot} onChange={e=>setUploadRoot(e.target.value)}><option value="">フォルダを選択</option>{roots.filter(r=>r.available).map(r=><option key={r.id} value={r.id}>{r.name} — {r.path}</option>)}</select></label><label>画像ファイル<input id="upload-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff" required onChange={(e:ChangeEvent<HTMLInputElement>)=>setUploadFile(e.target.files?.[0]||null)}/></label>{uploadFile&&<p>{uploadFile.name} · {formatSize(uploadFile.size)}</p>}<p className="muted">対応形式: JPEG、PNG、GIF、WebP、BMP、TIFF。保存先には PicShelf-Uploads フォルダを使用します。既存ファイルは上書きしません。</p><button className="primary-button" disabled={!uploadFile||!uploadRoot||uploading||busy}>{uploading?'アップロード中…':'アップロード'}</button></form></>}
+        {view==='tags'&&<><div className="page-heading"><div><p className="eyebrow">ORGANIZE</p><h1>タグ管理</h1><p>画像をタグで分類し、複数タグのAND検索に利用できます。</p></div></div><form className="inline-form content-panel" onSubmit={createTag}><input value={tagName} onChange={e=>setTagName(e.target.value)} placeholder="新しいタグ名" maxLength={80}/><button className="primary-button" disabled={!tagName.trim()}>タグを作成</button></form><div className="content-panel">{tags.length?tags.map(t=><div className="tag-row" key={t.id}><span className="tag-pill"># {t.name}</span><small>{t.image_count??0} 枚</small><span className="header-spacer"/><button className="small-button" onClick={()=>void renameTag(t)}>名前変更</button><button className="danger-button" onClick={()=>void deleteTag(t)}>削除</button></div>):<div className="empty-state">タグはまだありません。</div>}</div></>}
+        {view==='missing'&&<><div className="page-heading"><div><p className="eyebrow">FILE STATUS</p><h1>不足ファイル</h1><p>元画像が見つからない登録情報です。元画像自体は削除されていません。</p></div><button className="primary-button" onClick={()=>void startScan()}>再スキャン</button></div><div className="content-panel">{missing.length?missing.map(item=><div className="missing-row" key={item.id}><div><strong>{item.title||item.filename}</strong><small>{item.root_name} · {item.relative_path}</small></div><span>未検出</span></div>):<div className="empty-state">不足ファイルはありません。</div>}</div></>}
+        {view==='settings'&&<><div className="page-heading"><div><p className="eyebrow">CONFIGURATION</p><h1>設定</h1><p>PersonalHubとPicShelfの構成情報を確認できます。</p></div></div><div className="content-panel"><h2>画像フォルダ</h2>{roots.map(r=><div className="setting-row" key={r.id}><div><strong>{r.name}</strong><small>{r.path}</small></div><span className={r.available?'state-ok':'state-error'}>{r.available?'利用可能':'アクセス不可'}</span><span>{r.existing_count} / {r.image_count} 枚</span></div>)}</div><div className="content-panel"><h2>アプリケーション</h2>{settings&&Object.entries(settings).map(([k,v])=><div className="setting-row" key={k}><strong>{k}</strong><span>{Array.isArray(v)?v.join(', '):String(v)}</span></div>)}<p className="muted">画像フォルダやDBのパスはPersonalHubの環境変数で管理します。この画面から元フォルダのパスを変更することはありません。</p></div><div className="content-panel"><h2>スキャン履歴・状態</h2>{jobs.map(j=><div className="setting-row" key={j.root_id}><strong>{j.root_name}</strong><span>{j.status}</span><span>{j.finished_at||j.message}</span></div>)}</div></>}
       </section>
-
-      <section className="overview-panel">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">LIBRARY OVERVIEW</p>
-            <h2>ライブラリ</h2>
-          </div>
-          <span className={health?.status === 'ok' ? 'status-badge online' : 'status-badge offline'}>
-            {loading ? '確認中' : health?.status === 'ok' ? 'PersonalHub 接続済み' : '未接続'}
-          </span>
-        </div>
-        <div className="overview-grid">
-          <div className="overview-item">
-            <span>登録画像</span>
-            <strong>{totalImages.toLocaleString('ja-JP')}</strong>
-          </div>
-          <div className="overview-item">
-            <span>画像フォルダ</span>
-            <strong>{roots.length}</strong>
-          </div>
-          <div className="overview-item">
-            <span>スキャン中</span>
-            <strong>{activeJobs.length}</strong>
-          </div>
-        </div>
-        <div className="toolbar">
-          <div>
-            <strong>画像フォルダをスキャン</strong>
-            <p>登録されたフォルダを確認し、新しい画像や変更をライブラリに反映します。</p>
-          </div>
-          <button className="primary-button" type="button" onClick={() => void startScan()} disabled={scanning || activeJobs.length > 0 || roots.length === 0}>
-            {scanning ? '開始中…' : activeJobs.length > 0 ? 'スキャン中…' : 'すべてスキャン'}
-          </button>
-        </div>
-        {roots.length > 0 && (
-          <div className="root-list">
-            {roots.map((root) => {
-              const job = jobs.find((item) => item.root_id === root.id)
-              return (
-                <div className="root-row" key={root.id}>
-                  <div className="root-info">
-                    <span className="root-name">{root.name}</span>
-                    <span className="root-meta">
-                      {root.available ? `${root.existing_count.toLocaleString('ja-JP')} 枚` : 'フォルダにアクセスできません'}
-                      {job && isRunning(job.status) ? ` · ${job.files_found.toLocaleString('ja-JP')} 件確認済み` : ''}
-                    </span>
-                    {job && <span className="scan-message">{job.message}</span>}
-                  </div>
-                  <button className="small-button" type="button" onClick={() => void startScan(root.id)} disabled={!root.available || scanning || Boolean(job && isRunning(job.status))}>
-                    個別スキャン
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-        )}
-        {activeJobs.map((job) => (
-          <div className="progress-row" key={job.root_id}>
-            <div className="progress-label">
-              <span>{job.root_name} をスキャン中</span>
-              <span>{job.files_found.toLocaleString('ja-JP')} 件検出</span>
-            </div>
-            <div className="progress-track"><span /></div>
-          </div>
-        ))}
-        {error && <p className="error-message" role="alert">{error}</p>}
-      </section>
-
-      <section className="library-section">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">YOUR IMAGES</p>
-            <h2>画像一覧</h2>
-          </div>
-          <span className="result-count">{images?.pagination.total.toLocaleString('ja-JP') ?? '—'} 件</span>
-        </div>
-        <div className="library-controls">
-          <form className="search-form" onSubmit={searchImages}>
-          <input
-            aria-label="画像を検索"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="ファイル名・タイトルで検索"
-          />
-          <button className="primary-button" type="submit">検索</button>
-          </form>
-          <button
-            className={favoriteOnly ? 'filter-button active' : 'filter-button'}
-            type="button"
-            onClick={() => {
-              const next = !favoriteOnly
-              setFavoriteOnly(next)
-              void loadImages(query, next)
-            }}
-          >
-            {favoriteOnly ? '★ お気に入り表示中' : '☆ お気に入り'}
-          </button>
-        </div>
-        {loading ? (
-          <p className="empty-state">ライブラリを読み込んでいます…</p>
-        ) : images?.items.length ? (
-          <div className="image-grid">
-            {images.items.map((item) => (
-              <article className="image-card" key={item.id}>
-                <button className="image-preview-button" type="button" onClick={() => setSelectedImage(item)} aria-label={`${item.filename} の詳細を表示`}>
-                  {item.thumbnail_url ? (
-                    <img src={item.thumbnail_url} alt={item.title || item.filename} loading="lazy" />
-                  ) : (
-                    <div className="image-placeholder">画像を表示できません</div>
-                  )}
-                </button>
-                <div className="image-card-caption">
-                  <strong title={item.title || item.filename}>{item.title || item.filename}</strong>
-                  <span>{item.root_name} · {item.relative_path}</span>
-                  <button
-                    className={item.is_favorite ? 'favorite-button active' : 'favorite-button'}
-                    type="button"
-                    onClick={() => void toggleFavorite(item)}
-                    aria-label={item.is_favorite ? 'お気に入りを解除' : 'お気に入りに追加'}
-                    aria-pressed={item.is_favorite}
-                  >
-                    {item.is_favorite ? '★ お気に入り' : '☆ お気に入りに追加'}
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state">
-            <strong>画像はまだ登録されていません</strong>
-            <p>「すべてスキャン」を実行すると、対応する画像ファイルがここに表示されます。</p>
-          </div>
-        )}
-      </section>
-
-      {selectedImage && (
-        <div className="detail-backdrop" role="presentation" onClick={() => setSelectedImage(null)}>
-          <section className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
-            <div className="detail-header">
-              <h2 id="detail-title">画像の詳細</h2>
-              <button className="subtle-button" type="button" onClick={() => setSelectedImage(null)}>閉じる</button>
-            </div>
-            {selectedImage.file_url && <img className="detail-image" src={selectedImage.file_url} alt={selectedImage.title || selectedImage.filename} />}
-            <h3>{selectedImage.title || selectedImage.filename}</h3>
-            <dl className="detail-list">
-              <dt>ファイル名</dt><dd>{selectedImage.filename}</dd>
-              <dt>保存フォルダ</dt><dd>{selectedImage.root_name}</dd>
-              <dt>相対パス</dt><dd>{selectedImage.relative_path}</dd>
-              <dt>ファイルサイズ</dt><dd>{selectedImage.file_size == null ? '—' : `${(selectedImage.file_size / 1024 / 1024).toFixed(2)} MB`}</dd>
-            </dl>
-            <button className={selectedImage.is_favorite ? 'primary-button' : 'small-button'} type="button" onClick={() => void toggleFavorite(selectedImage)}>
-              {selectedImage.is_favorite ? '★ お気に入りを解除' : '☆ お気に入りに追加'}
-            </button>
-          </section>
-        </div>
-      )}
-      <footer className="app-footer">PicShelf · Powered by PersonalHub</footer>
-    </main>
-  )
+    </div>
+    {selected&&<div className="detail-backdrop" onClick={()=>setSelected(null)}><section className="detail-dialog" role="dialog" aria-modal="true" onClick={e=>e.stopPropagation()}><div className="detail-header"><h2>画像の詳細</h2><button className="subtle-button" onClick={()=>setSelected(null)}>閉じる</button></div>{selected.file_url&&<img className="detail-image" src={selected.file_url} alt={selected.filename}/>}<div className="detail-meta"><span>{selected.filename}</span><span>{selected.root_name} / {selected.relative_path}</span><span>{formatSize(selected.file_size)} · {selected.width||'—'} × {selected.height||'—'}</span></div><label>タイトル<input value={editTitle} onChange={e=>setEditTitle(e.target.value)} placeholder="タイトル"/></label><label>説明<textarea value={editDescription} onChange={e=>setEditDescription(e.target.value)} rows={3}/></label><label>タグ</label><div className="detail-tag-options">{tags.map(t=><label key={t.id}><input type="checkbox" checked={detailTagIds.includes(t.id)} onChange={e=>setDetailTagIds(old=>e.target.checked?[...old,t.id]:old.filter(x=>x!==t.id))}/>{t.name}</label>)}</div><div className="detail-actions"><button className="primary-button" onClick={()=>void saveDetail()} disabled={busy}>変更を保存</button><button className="small-button" onClick={()=>void toggleFavorite(selected)}>{selected.is_favorite?'★ お気に入り解除':'☆ お気に入り'}</button><button className="danger-button" onClick={()=>void deleteRecord()}>登録情報を削除</button></div></section></div>}
+    <footer className="app-footer">PicShelf · Powered by PersonalHub</footer>
+  </main>
 }
-
 export default App
