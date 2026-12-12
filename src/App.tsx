@@ -60,6 +60,8 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [scanning, setScanning] = useState(false)
   const [error, setError] = useState('')
+  const [selectedImage, setSelectedImage] = useState<ImageItem | null>(null)
+  const [favoriteOnly, setFavoriteOnly] = useState(false)
 
   const loadHealth = useCallback(async () => {
     const response = await fetch('/api/picshelf/health')
@@ -77,10 +79,11 @@ function App() {
   const loadImages = useCallback(async (search = '') => {
     const params = new URLSearchParams({ page: '1', per_page: '30' })
     if (search.trim()) params.set('q', search.trim())
+    if (favoriteOnly) params.set('favorite', 'true')
     const response = await fetch(`/api/picshelf/images?${params.toString()}`)
     if (!response.ok) throw new Error('画像一覧を取得できませんでした。')
     setImages((await response.json()) as ImageResponse)
-  }, [])
+  }, [favoriteOnly])
 
   const loadJobs = useCallback(async () => {
     const response = await fetch('/api/picshelf/scan/status')
@@ -144,6 +147,26 @@ function App() {
       await loadImages(query)
     } catch (err) {
       setError(err instanceof Error ? err.message : '検索に失敗しました。')
+    }
+  }
+
+  const toggleFavorite = async (item: ImageItem) => {
+    const nextValue = !item.is_favorite
+    try {
+      const response = await fetch(`/api/picshelf/images/${item.id}/favorite`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_favorite: nextValue }),
+      })
+      const data = (await response.json()) as { message?: string }
+      if (!response.ok) throw new Error(data.message ?? 'お気に入りを更新できませんでした。')
+      setImages((current) => current ? {
+        ...current,
+        items: current.items.map((image) => image.id === item.id ? { ...image, is_favorite: nextValue } : image),
+      } : current)
+      setSelectedImage((current) => current?.id === item.id ? { ...current, is_favorite: nextValue } : current)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'お気に入りを更新できませんでした。')
     }
   }
 
@@ -244,7 +267,8 @@ function App() {
           </div>
           <span className="result-count">{images?.pagination.total.toLocaleString('ja-JP') ?? '—'} 件</span>
         </div>
-        <form className="search-form" onSubmit={searchImages}>
+        <div className="library-controls">
+          <form className="search-form" onSubmit={searchImages}>
           <input
             aria-label="画像を検索"
             value={query}
@@ -252,21 +276,44 @@ function App() {
             placeholder="ファイル名・タイトルで検索"
           />
           <button className="primary-button" type="submit">検索</button>
-        </form>
+          </form>
+          <button
+            className={favoriteOnly ? 'filter-button active' : 'filter-button'}
+            type="button"
+            onClick={() => {
+              const next = !favoriteOnly
+              setFavoriteOnly(next)
+              void loadImages(query)
+            }}
+          >
+            {favoriteOnly ? '★ お気に入り表示中' : '☆ お気に入り'}
+          </button>
+        </div>
         {loading ? (
           <p className="empty-state">ライブラリを読み込んでいます…</p>
         ) : images?.items.length ? (
           <div className="image-grid">
             {images.items.map((item) => (
               <article className="image-card" key={item.id}>
-                {item.thumbnail_url ? (
-                  <img src={item.thumbnail_url} alt={item.title || item.filename} loading="lazy" />
-                ) : (
-                  <div className="image-placeholder">画像を表示できません</div>
-                )}
+                <button className="image-preview-button" type="button" onClick={() => setSelectedImage(item)} aria-label={`${item.filename} の詳細を表示`}>
+                  {item.thumbnail_url ? (
+                    <img src={item.thumbnail_url} alt={item.title || item.filename} loading="lazy" />
+                  ) : (
+                    <div className="image-placeholder">画像を表示できません</div>
+                  )}
+                </button>
                 <div className="image-card-caption">
                   <strong title={item.title || item.filename}>{item.title || item.filename}</strong>
                   <span>{item.root_name} · {item.relative_path}</span>
+                  <button
+                    className={item.is_favorite ? 'favorite-button active' : 'favorite-button'}
+                    type="button"
+                    onClick={() => void toggleFavorite(item)}
+                    aria-label={item.is_favorite ? 'お気に入りを解除' : 'お気に入りに追加'}
+                    aria-pressed={item.is_favorite}
+                  >
+                    {item.is_favorite ? '★ お気に入り' : '☆ お気に入りに追加'}
+                  </button>
                 </div>
               </article>
             ))}
@@ -279,6 +326,27 @@ function App() {
         )}
       </section>
 
+      {selectedImage && (
+        <div className="detail-backdrop" role="presentation" onClick={() => setSelectedImage(null)}>
+          <section className="detail-dialog" role="dialog" aria-modal="true" aria-labelledby="detail-title" onClick={(event) => event.stopPropagation()}>
+            <div className="detail-header">
+              <h2 id="detail-title">画像の詳細</h2>
+              <button className="subtle-button" type="button" onClick={() => setSelectedImage(null)}>閉じる</button>
+            </div>
+            {selectedImage.file_url && <img className="detail-image" src={selectedImage.file_url} alt={selectedImage.title || selectedImage.filename} />}
+            <h3>{selectedImage.title || selectedImage.filename}</h3>
+            <dl className="detail-list">
+              <dt>ファイル名</dt><dd>{selectedImage.filename}</dd>
+              <dt>保存フォルダ</dt><dd>{selectedImage.root_name}</dd>
+              <dt>相対パス</dt><dd>{selectedImage.relative_path}</dd>
+              <dt>ファイルサイズ</dt><dd>{selectedImage.file_size == null ? '—' : `${(selectedImage.file_size / 1024 / 1024).toFixed(2)} MB`}</dd>
+            </dl>
+            <button className={selectedImage.is_favorite ? 'primary-button' : 'small-button'} type="button" onClick={() => void toggleFavorite(selectedImage)}>
+              {selectedImage.is_favorite ? '★ お気に入りを解除' : '☆ お気に入りに追加'}
+            </button>
+          </section>
+        </div>
+      )}
       <footer className="app-footer">PicShelf · Powered by PersonalHub</footer>
     </main>
   )
