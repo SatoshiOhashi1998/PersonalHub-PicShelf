@@ -99,3 +99,5 @@ input,select,textarea{min-width:0;padding:10px 11px;border:1px solid var(--borde
 .selected-files{display:flex;flex-direction:column;gap:7px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--soft-bg,#f6f7fa);font-size:12px}
 .selected-files strong{margin-bottom:3px}
 .selected-files span{overflow-wrap:anywhere;color:var(--text)}
+
+.upload-warning{margin:0;color:#b42318;font-size:12px;font-weight:650}
