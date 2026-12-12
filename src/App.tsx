@@ -76,10 +76,10 @@ function App() {
     setRoots(data.items)
   }, [])
 
-  const loadImages = useCallback(async (search = '') => {
+  const loadImages = useCallback(async (search = '', onlyFavorites = favoriteOnly) => {
     const params = new URLSearchParams({ page: '1', per_page: '30' })
     if (search.trim()) params.set('q', search.trim())
-    if (favoriteOnly) params.set('favorite', 'true')
+    if (onlyFavorites) params.set('favorite', 'true')
     const response = await fetch(`/api/picshelf/images?${params.toString()}`)
     if (!response.ok) throw new Error('画像一覧を取得できませんでした。')
     setImages((await response.json()) as ImageResponse)
@@ -283,7 +283,7 @@ function App() {
             onClick={() => {
               const next = !favoriteOnly
               setFavoriteOnly(next)
-              void loadImages(query)
+              void loadImages(query, next)
             }}
           >
             {favoriteOnly ? '★ お気に入り表示中' : '☆ お気に入り'}
