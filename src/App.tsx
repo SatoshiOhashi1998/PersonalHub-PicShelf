@@ -42,6 +42,7 @@ type ImageItem = {
   mime_type: string | null
   file_size: number | null
   file_url: string | null
+  thumbnail_url: string | null
 }
 type ImageResponse = {
   items: ImageItem[]
@@ -74,7 +75,7 @@ function App() {
   }, [])
 
   const loadImages = useCallback(async (search = '') => {
-    const params = new URLSearchParams({ page: '1', per_page: '60' })
+    const params = new URLSearchParams({ page: '1', per_page: '30' })
     if (search.trim()) params.set('q', search.trim())
     const response = await fetch(`/api/picshelf/images?${params.toString()}`)
     if (!response.ok) throw new Error('画像一覧を取得できませんでした。')
@@ -258,8 +259,8 @@ function App() {
           <div className="image-grid">
             {images.items.map((item) => (
               <article className="image-card" key={item.id}>
-                {item.file_url ? (
-                  <img src={item.file_url} alt={item.title || item.filename} loading="lazy" />
+                {item.thumbnail_url ? (
+                  <img src={item.thumbnail_url} alt={item.title || item.filename} loading="lazy" />
                 ) : (
                   <div className="image-placeholder">画像を表示できません</div>
                 )}
