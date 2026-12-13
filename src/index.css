@@ -1,26 +1,25 @@
 :root {
   font-family: Inter, "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
-  color: #202638;
-  background: #f7f8fb;
+  color: #eeeaf7;
+  background: #0b0a10;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-optical-sizing: auto;
   font-weight: 400;
-  font-size: 16px;
+  font-size: 14px;
+  color-scheme: dark;
+  font-feature-settings: "palt";
 }
-
-* {
-  box-sizing: border-box;
+* { box-sizing: border-box; }
+html { min-width: 320px; background: #0b0a10; }
+body { min-width: 320px; min-height: 100vh; margin: 0; background: #0b0a10; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 3px;
 }
-
-body {
-  min-width: 320px;
-  min-height: 100vh;
-  margin: 0;
-}
-
-button {
-  font: inherit;
-}
+::selection { color: #fff; background: #7045c6; }
+#root { min-height: 100vh; }
